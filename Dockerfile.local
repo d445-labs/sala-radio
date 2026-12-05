@@ -1,0 +1,26 @@
+# Runtime-only image: the JAR is built on the host with "./gradlew :cli:shadowJar".
+# No JDK, no Gradle and no build cache end up inside Docker, so rebuilding takes seconds
+# and does not pile up gigabytes of cache (the multi-stage Dockerfile does).
+#
+# The JRE major version must be >= the JVM the JAR was compiled for (check "java -version" on the host):
+#   docker compose build --build-arg JAVA_VERSION=25
+ARG JAVA_VERSION=24
+FROM eclipse-temurin:${JAVA_VERSION}-jre
+
+RUN useradd -r -u 10001 -m salaradio \
+ && mkdir -p /app/rt-dumps /run/salaradio \
+ && chown -R salaradio /app /run/salaradio
+
+COPY cli/build/libs/sala-radio.jar /app/app.jar
+COPY migrations /app/migrations
+
+# CLI wrapper: commands are run with "sala-radio <command>".
+# Small heap on purpose: each CLI call starts its own JVM next to the daemon.
+RUN printf '#!/bin/sh\nexec java -Xmx128m -jar /app/app.jar "$@"\n' > /usr/local/bin/sala-radio \
+ && chmod +x /usr/local/bin/sala-radio
+
+USER salaradio
+ENV APP_HOME=/app SALARADIO_SOCKET=/run/salaradio/salaradio.sock
+
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/app.jar"]
+CMD ["daemon"]

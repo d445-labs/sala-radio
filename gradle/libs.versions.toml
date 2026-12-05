@@ -1,0 +1,36 @@
+[versions]
+ktorVersion = "3.6.2"
+exposed = "1.6.1"
+testcontainers = "1.21.4"
+flyway = "13.13.0"
+
+[libraries]
+ktor-bom = { module = "io.ktor:ktor-bom", version.ref = "ktorVersion" }
+ktor-client-core = { module = "io.ktor:ktor-client-core" }
+ktor-client-cio = { module = "io.ktor:ktor-client-cio" }
+ktor-client-mock = { module = "io.ktor:ktor-client-mock" }
+ktor-client-resources = { module = "io.ktor:ktor-client-resources" }
+ktor-server-core = { module = "io.ktor:ktor-server-core" }
+ktor-server-cio = { module = "io.ktor:ktor-server-cio" }
+ktor-server-resources = { module = "io.ktor:ktor-server-resources" }
+ktor-resources = { module = "io.ktor:ktor-resources" }
+protobuf-java = { module = "com.google.protobuf:protobuf-java", version = "4.36.2" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version = "1.11.0" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version = "1.6.8" }
+exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.ref = "exposed" }
+exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "exposed" }
+exposed-kotlin-datetime = { module = "org.jetbrains.exposed:exposed-kotlin-datetime", version.ref = "exposed" }
+exposed-migration = { module = "org.jetbrains.exposed:exposed-migration-jdbc", version.ref = "exposed" }
+flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
+jdbc-postgresql = { module = "org.postgresql:postgresql", version = "42.7.15" }
+netty-bom = { module = "io.netty:netty-bom", version = "4.2.21.Final" }
+mockk = { module = "io.mockk:mockk", version = "1.14.13" }
+jupiter = { module = "org.junit.jupiter:junit-jupiter", version = "6.1.3" }
+koin-ktor = { module = "io.insert-koin:koin-ktor", version = "4.2.2" }
+clikt = { module = "com.github.ajalt.clikt:clikt", version = "5.2.1" }
+testcontainers-jupiter = { module = "org.testcontainers:junit-jupiter", version.ref = "testcontainers" }
+testconteiners-postgresql = { module = "org.testcontainers:postgresql", version.ref = "testcontainers" }
+
+[plugins]
+protobuf = { id = "com.google.protobuf", version = "0.10.0" }

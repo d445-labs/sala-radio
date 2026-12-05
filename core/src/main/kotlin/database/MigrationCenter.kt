@@ -1,0 +1,170 @@
+package com.d445labs.salaradio.database
+
+import org.flywaydb.core.Flyway
+import org.flywaydb.core.api.exception.FlywayValidateException
+import org.flywaydb.core.api.output.MigrateResult
+import org.jetbrains.exposed.v1.core.ExperimentalDatabaseMigrationApi
+import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.migration.jdbc.MigrationUtils
+import org.slf4j.LoggerFactory
+import java.io.File
+
+/**
+ * This class deals with migrations, each function con be manually called by clikt command.
+ */
+class MigrationCenter(
+    databaseConfig: DatabaseConfig,
+    user: DatabaseUser,
+    private val migrationDir: File
+) {
+    private val credentials = databaseConfig.credentialsFor(user)
+    private val logger = LoggerFactory.getLogger(javaClass)
+
+    private val flyway: Flyway = Flyway.configure()
+        .dataSource(databaseConfig.url, credentials.user, credentials.password)
+        .locations("filesystem:${migrationDir.absolutePath}") //MC004
+        .load()
+
+    private val database = Database.connect(
+        url = databaseConfig.url,
+        user = credentials.user,
+        password = credentials.password,
+        driver = "org.postgresql.Driver"
+    )
+
+    /**
+     * Used to validate database and migrations integrity.
+     * Returns true if schema and migrations are valid, returns false if schema and migrations are not valid,
+     * fails if an error occurred while validating data.
+     *
+     * Implements MC001
+     * */
+    fun checkSchemaIntegrity(tables: List<Table>): Boolean {
+        val migrationsValid = try {
+            // Ensures migration files and order are not corrupted
+            flyway.validate()
+            true
+        } catch (_: FlywayValidateException) {
+            false
+        }
+
+        // Ensures current database schema corresponds to Exposed schema
+        val schemaValid = transaction(database) {
+            val partitioned = listPartitionedTables()
+            val all = MigrationUtils.statementsRequiredForDatabaseMigration(*tables.toTypedArray())
+
+            // Statements for partitioned tables are verified by comparing real columns instead
+            val problems = partitionedProblems(all, partitioned)
+            val others = all.filterNot { s ->
+                partitioned.any { s.startsWith("CREATE TABLE IF NOT EXISTS $it (") }
+            }
+
+            (problems + others).forEach { logger.error("SCHEMA: $it") }
+            problems.isEmpty() && others.isEmpty()
+        }
+
+        return migrationsValid && schemaValid
+    }
+
+    /**
+     * Lists the names of the partitioned tables in the current schema.
+     *
+     * Exposed does not report these tables as existing, because the PostgreSQL JDBC driver
+     * exposes them with the `PARTITIONED TABLE` type instead of `TABLE`.
+     *
+     * @return the set of partitioned table names (partitions themselves are not included).
+     */
+    private fun JdbcTransaction.listPartitionedTables(): Set<String> =
+        exec(
+            "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
+                    "WHERE c.relkind = 'p' AND n.nspname = current_schema()"
+        ) { rs -> buildSet { while (rs.next()) add(rs.getString(1)) } } ?: emptySet()
+
+    /**
+     * Builds a normalized description of a table: one entry per column (name, type and
+     * nullability) plus its primary key definition.
+     *
+     * The type names come from PostgreSQL itself, so the result is directly comparable between
+     * two tables regardless of how each one was declared.
+     *
+     * @param regClass the table to describe, schema-qualified (for example `public.my_table`).
+     * @return the set of column and primary key descriptions.
+     */
+    private fun JdbcTransaction.signature(regClass: String): Set<String> {
+        val columns = exec(
+            "SELECT a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || " +
+                    "CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END " +
+                    "FROM pg_attribute a " +
+                    "WHERE a.attrelid = '$regClass'::regclass AND a.attnum > 0 AND NOT a.attisdropped"
+        ) { rs -> buildSet { while (rs.next()) add(rs.getString(1)) } } ?: emptySet()
+        val primaryKey = exec(
+            "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c " +
+                    "WHERE c.conrelid = '$regClass'::regclass AND c.contype = 'p'"
+        ) { rs -> buildSet { while (rs.next()) add(rs.getString(1)) } } ?: emptySet()
+        return columns + primaryKey
+    }
+
+    /**
+     * Compares each partitioned table declared in Exposed with the one that really exists in the
+     * database, and reports every difference found.
+     *
+     * For each matching `CREATE TABLE` statement generated by Exposed, an equivalent temporary
+     * table is created and then compared to the real one through [signature]. The temporary table
+     * is dropped at the end of the transaction, so no data is touched. This function must run
+     * inside a transaction, otherwise the temporary table would disappear immediately.
+     *
+     * @param statements the statements returned by Exposed's migration check.
+     * @param partitioned the names of the partitioned tables existing in the database.
+     * @return a human-readable list of differences, empty if the schema matches.
+     */
+    private fun JdbcTransaction.partitionedProblems(
+        statements: List<String>,
+        partitioned: Set<String>
+    ): List<String> {
+        val problems = mutableListOf<String>()
+        for (stmt in statements) {
+            val name = partitioned.firstOrNull { stmt.startsWith("CREATE TABLE IF NOT EXISTS $it (") } ?: continue
+            exec(
+                stmt.replaceFirst("CREATE TABLE IF NOT EXISTS $name (", "CREATE TEMP TABLE expected_$name (") +
+                        " ON COMMIT DROP"
+            )
+            val expected = signature("pg_temp.expected_$name")
+            val actual = signature("public.$name")
+            (expected - actual).forEach { problems += "$name: expected by Exposed, not in database: $it" }
+            (actual - expected).forEach { problems += "$name: in database, not declared in Exposed: $it" }
+        }
+        return problems
+    }
+
+    /**
+     * Generates a migration script and saves it to file.
+     *
+     * Implements MC002, MC004
+     */
+    @OptIn(ExperimentalDatabaseMigrationApi::class)
+    fun generateMigrationScript(version: String, description: String, tables: List<Table>): String {
+        val fileName = "V${version}__${description.lowercase().replace(" ", "_")}"
+
+        transaction(database) {
+            MigrationUtils.generateMigrationScript(
+                *tables.toTypedArray(),
+                scriptDirectory = migrationDir.absolutePath,
+                scriptName = fileName
+            )
+        }
+        return "$fileName.sql"
+    }
+
+    /**
+     * The migration is executed with Flyway, fails if an error occurs during migration.
+     *
+     * Implements MC003
+     */
+    fun executeMigration(): MigrateResult {
+        val result = flyway.migrate()
+        return result
+    }
+}

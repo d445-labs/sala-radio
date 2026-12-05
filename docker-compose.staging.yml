@@ -1,0 +1,74 @@
+# Local staging environment.
+# Usage (from the project root):
+#   alias dc-stg='docker compose -f docker-compose.staging.yml --env-file staging/compose.env'
+name: salaradio-staging
+
+services:
+  postgis:
+    build: ./docker/postgis
+    restart: "no"
+    environment:
+      POSTGRES_USER: postgres       # superuser, used only by the init script
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: sala_radio
+      # read by staging/initdb/01-roles.sh
+      DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      DB_TOOLS_PASSWORD: ${DB_TOOLS_PASSWORD}
+      DB_EXTERNAL_PASSWORD: ${DB_EXTERNAL_PASSWORD}
+      DB_ADMIN_PASSWORD: ${DB_ADMIN_PASSWORD}
+    command:
+      - postgres
+      - -c
+      - log_min_duration_statement=1000       # log queries slower than 1s
+      # pg_partman background worker: runs partman.run_maintenance_proc() every hour
+      # (creates future partitions, applies retention). Needs a server restart to change.
+      - -c
+      - shared_preload_libraries=pg_partman_bgw
+      - -c
+      - pg_partman_bgw.dbname=sala_radio
+      - -c
+      - pg_partman_bgw.role=salaradio_admin   # owner of the partition sets, see 01-roles.sh
+      - -c
+      - pg_partman_bgw.interval=3600
+      - -c
+      - pg_partman_bgw.jobmon=off# log queries slower than 1s
+    ports:
+      - "127.0.0.1:5433:5432"       # 5433 so it does not collide with your existing test database
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./staging/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sala_radio"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.local   # runtime-only image: build the JAR first with ./gradlew :cli:shadowJar
+    image: salaradio:staging
+    restart: "no"                   # while testing, a failing start should not loop silently
+    env_file: staging/app.env       # ROOT credentials only
+    depends_on:
+      postgis:
+        condition: service_healthy
+    volumes:
+      - rt-dumps:/app/rt-dumps
+    mem_limit: 1536m                # roughly what the daemon will get on the 8 GB VPS
+
+  migrate:
+    image: salaradio:staging        # same image as "app": what you test is what you will ship
+    profiles: ["tools"]             # not started by "up"
+    env_file: staging/admin.env     # ADMIN (DDL) credentials, only for this service
+    entrypoint: ["sala-radio"]
+    command: ["migrate"]
+    volumes:
+      - ./migrations:/app/migrations
+    depends_on:
+      postgis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  rt-dumps:
