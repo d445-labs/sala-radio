@@ -53,7 +53,12 @@ class Repository(private val database: Database) {
      * @param module The module name or payload to send along with the database notification channel.
      */
     suspend fun upsertStopTimeLogs(stopTimeLogs: List<StopTimeLog>, module: String) = suspendTransaction(db = database) {
-        stopTimeLogs.chunked(500).forEach { chunk ->
+        //Prevents transaction fails because of duplicates in GTFS-RT feeds
+        val unique = stopTimeLogs
+            .associateBy { Triple(it.tripId, it.startDate, it.stopSequence) }
+            .values
+
+        unique.chunked(500).forEach { chunk ->
             StopTimeLogTable.batchUpsert(chunk, shouldReturnGeneratedValues = false) { log ->
                 this[StopTimeLogTable.tripId] = log.tripId
                 this[StopTimeLogTable.startDate] = log.startDate
