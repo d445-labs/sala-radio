@@ -47,3 +47,6 @@ staging/*.env
 ### JVM crash
 *.hprof
 hs_err_pid*.log
+
+### Scripts ###
+deploy.sh
