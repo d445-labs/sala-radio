@@ -25,20 +25,22 @@ class Repository(private val database: Database) {
      */
     suspend fun insertVehiclePositionLog(vehiclePositionLogs: List<VehiclePositionLog>, module: String) =
         suspendTransaction(db = database) {
-            VehiclePositionLogTable.batchInsert(vehiclePositionLogs, shouldReturnGeneratedValues = false) { log ->
-                this[VehiclePositionLogTable.vehicleLabel] = log.vehicleLabel
-                this[VehiclePositionLogTable.vehicleLicensePlate] = log.vehicleLicensePlate
-                this[VehiclePositionLogTable.position] = GeoPoint(log.longitude, log.latitude)
-                this[VehiclePositionLogTable.odometer] = log.odometer
-                this[VehiclePositionLogTable.tripId] = log.tripId
-                this[VehiclePositionLogTable.tripStartDate] = log.tripStartDate
-                this[VehiclePositionLogTable.tripRouteId] = log.tripRouteId
-                this[VehiclePositionLogTable.tripDirectionId] = log.tripDirectionId
-                this[VehiclePositionLogTable.currentStopSequence] = log.currentStopSequence
-                this[VehiclePositionLogTable.stopId] = log.stopId
-                this[VehiclePositionLogTable.currentStatus] = log.currentStatus
-                this[VehiclePositionLogTable.occupancyStatus] = log.occupancyStatus
-                this[VehiclePositionLogTable.timestamp] = log.timestamp
+            vehiclePositionLogs.chunked(500).forEach { chunk ->
+                VehiclePositionLogTable.batchInsert(chunk, shouldReturnGeneratedValues = false) { log ->
+                    this[VehiclePositionLogTable.vehicleLabel] = log.vehicleLabel
+                    this[VehiclePositionLogTable.vehicleLicensePlate] = log.vehicleLicensePlate
+                    this[VehiclePositionLogTable.position] = GeoPoint(log.longitude, log.latitude)
+                    this[VehiclePositionLogTable.odometer] = log.odometer
+                    this[VehiclePositionLogTable.tripId] = log.tripId
+                    this[VehiclePositionLogTable.tripStartDate] = log.tripStartDate
+                    this[VehiclePositionLogTable.tripRouteId] = log.tripRouteId
+                    this[VehiclePositionLogTable.tripDirectionId] = log.tripDirectionId
+                    this[VehiclePositionLogTable.currentStopSequence] = log.currentStopSequence
+                    this[VehiclePositionLogTable.stopId] = log.stopId
+                    this[VehiclePositionLogTable.currentStatus] = log.currentStatus
+                    this[VehiclePositionLogTable.occupancyStatus] = log.occupancyStatus
+                    this[VehiclePositionLogTable.timestamp] = log.timestamp
+                }
             }
 
             notify(VehiclePositionLogTable.tableName, module)
@@ -51,21 +53,23 @@ class Repository(private val database: Database) {
      * @param module The module name or payload to send along with the database notification channel.
      */
     suspend fun upsertStopTimeLogs(stopTimeLogs: List<StopTimeLog>, module: String) = suspendTransaction(db = database) {
-        StopTimeLogTable.batchUpsert(stopTimeLogs, shouldReturnGeneratedValues = false) { log ->
-            this[StopTimeLogTable.tripId] = log.tripId
-            this[StopTimeLogTable.startDate] = log.startDate
-            this[StopTimeLogTable.routeId] = log.routeId
-            this[StopTimeLogTable.tripScheduleRelationship] = log.tripScheduleRelationship
-            this[StopTimeLogTable.stopSequence] = log.stopSequence
-            this[StopTimeLogTable.stopId] = log.stopId
-            this[StopTimeLogTable.stopScheduleRelationship] = log.stopScheduleRelationship
-            this[StopTimeLogTable.arrivalTime] = log.arrivalTime
-            this[StopTimeLogTable.arrivalDelay] = log.arrivalDelay
-            this[StopTimeLogTable.departureTime] = log.departureTime
-            this[StopTimeLogTable.departureDelay] = log.departureDelay
-            this[StopTimeLogTable.vehicleLabel] = log.vehicleLabel
-            this[StopTimeLogTable.vehicleLicensePlate] = log.vehicleLicensePlate
-            this[StopTimeLogTable.timestamp] = log.timestamp
+        stopTimeLogs.chunked(500).forEach { chunk ->
+            StopTimeLogTable.batchUpsert(chunk, shouldReturnGeneratedValues = false) { log ->
+                this[StopTimeLogTable.tripId] = log.tripId
+                this[StopTimeLogTable.startDate] = log.startDate
+                this[StopTimeLogTable.routeId] = log.routeId
+                this[StopTimeLogTable.tripScheduleRelationship] = log.tripScheduleRelationship
+                this[StopTimeLogTable.stopSequence] = log.stopSequence
+                this[StopTimeLogTable.stopId] = log.stopId
+                this[StopTimeLogTable.stopScheduleRelationship] = log.stopScheduleRelationship
+                this[StopTimeLogTable.arrivalTime] = log.arrivalTime
+                this[StopTimeLogTable.arrivalDelay] = log.arrivalDelay
+                this[StopTimeLogTable.departureTime] = log.departureTime
+                this[StopTimeLogTable.departureDelay] = log.departureDelay
+                this[StopTimeLogTable.vehicleLabel] = log.vehicleLabel
+                this[StopTimeLogTable.vehicleLicensePlate] = log.vehicleLicensePlate
+                this[StopTimeLogTable.timestamp] = log.timestamp
+            }
         }
 
         notify(StopTimeLogTable.tableName, module)
