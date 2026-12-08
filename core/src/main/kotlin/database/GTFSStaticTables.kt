@@ -4,8 +4,6 @@ import com.d445labs.salaradio.gtfs.*
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.datetime.date
 
-//TODO: Add integrity constraints
-
 object StaticAgencyTable : Table("static_agency") {
     val date = date("date")
     val id = varchar("id", 255)
@@ -59,6 +57,9 @@ object StaticTripTable : Table("static_trips") {
     override val primaryKey = PrimaryKey(date, id)
 }
 
+/**
+ * Only stop times valid for that specific date are accepted.
+ */
 object StaticStopTimes : Table("static_stop_times") {
     val date = date("date")
     val tripId = varchar("trip_id", 255).nullable()
