@@ -1,5 +1,13 @@
 package com.d445labs.salaradio.gtfs
 
+enum class StopLocationType {
+    STOP,
+    STATION,
+    ENTRANCE_EXIT,
+    GENERIC_NODE,
+    BOARDING_AREA
+}
+
 enum class RouteType {
     TRAM,
     SUBWAY,

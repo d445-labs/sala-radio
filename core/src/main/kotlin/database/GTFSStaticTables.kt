@@ -18,7 +18,7 @@ object StaticStopsTable : Table("static_stops") {
     val code = varchar("code", 255).nullable()
     val name = varchar("name", 255).nullable()
     val position = geographyPoint("position").nullable()
-    val locationType = integer("location_type").nullable()
+    val locationType = enumeration<StopLocationType>("location_type").nullable()
     val parentStation = varchar("parent_station", 255).nullable()
 
     override val primaryKey = PrimaryKey(date, id)
@@ -32,8 +32,8 @@ object StaticRoutesTable : Table("static_routes") {
     val routeLongName = varchar("route_long_name", 255).nullable()
     val routeDesc = varchar("route_desc", 255).nullable()
     val routeType = enumeration("route_type", RouteType::class)
-    val routeColor = varchar("route_color", 255).nullable() //TODO: Correct type
-    val routeTextColor = varchar("route_text_color", 255).nullable()
+    val routeColor = char("route_color", 6).default("FFFFFF")
+    val routeTextColor = char("route_text_color", 6).default("000000")
 
     override val primaryKey = PrimaryKey(date, id)
 }
@@ -62,16 +62,16 @@ object StaticTripTable : Table("static_trips") {
  */
 object StaticStopTimes : Table("static_stop_times") {
     val date = date("date")
-    val tripId = varchar("trip_id", 255).nullable()
+    val tripId = varchar("trip_id", 255)
     val arrivalTime = integer("arrival_time").nullable()
     val departureTime = integer("departure_time").nullable()
     val stopId = varchar("stop_id", 255).nullable()
-    val stopSequence = integer("stop_sequence")
+    val stopSequence = short("stop_sequence")
     val pickupType = enumeration("pickup_type", StopTimesPickupType::class).nullable()
-    val dropOffType = enumeration("dropOffType", StopTimesDropOffType::class).nullable()
+    val dropOffType = enumeration("drop_off_type", StopTimesDropOffType::class).nullable()
     val shapeDistTravelled = float("shape_dist_travelled").nullable()
 
-    override val primaryKey = PrimaryKey(date, tripId)
+    override val primaryKey = PrimaryKey(date, tripId, stopSequence)
 }
 
 object StaticShapes : Table("static_shapes") {
