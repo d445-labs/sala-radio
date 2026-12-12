@@ -313,4 +313,118 @@ class DatabaseTest {
         println("Received notification: ${notification.name} - ${notification.parameter} from ${notification.pid}")
         assertEquals(StopTimeLogTable.tableName, notification.name)
     }
+
+    /**
+     * Drops the given tables (and their partitions) if they exist.
+     * Used by the partition tests to leave the shared database as they found it.
+     */
+    private fun dropTables(vararg tables: String) {
+        transaction(database) {
+            tables.forEach { exec("DROP TABLE IF EXISTS $it CASCADE") }
+        }
+    }
+
+    /**
+     * Verifies that `getPartitionNames` returns all the leaf partitions of a
+     * range-partitioned table.
+     */
+    @Test
+    @Order(6)
+    fun `test getPartitionNames returns leaf partitions`() = runTest {
+        dropTables("part_events")
+        try {
+            transaction(database) {
+                exec("CREATE TABLE part_events (id bigint, created date NOT NULL) PARTITION BY RANGE (created)")
+                exec("CREATE TABLE part_events_2024 PARTITION OF part_events FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')")
+                exec("CREATE TABLE part_events_2025 PARTITION OF part_events FOR VALUES FROM ('2025-01-01') TO ('2026-01-01')")
+            }
+
+            val result = Repository(database).getPartitionNames("part_events")
+
+            assertEquals(setOf("part_events_2024", "part_events_2025"), result.toSet())
+            assertEquals(2, result.size, "Unexpected duplicates in partition names")
+        } finally {
+            dropTables("part_events")
+        }
+    }
+
+    /**
+     * Verifies that, with multi-level partitioning, only the leaves are returned
+     * and intermediate partitioned nodes are excluded.
+     */
+    @Test
+    @Order(7)
+    fun `test getPartitionNames excludes intermediate partitions`() = runTest {
+        dropTables("part_multi")
+        try {
+            transaction(database) {
+                exec("CREATE TABLE part_multi (id bigint, created date NOT NULL, region text NOT NULL) PARTITION BY RANGE (created)")
+                exec(
+                    """
+                    CREATE TABLE part_multi_2024 PARTITION OF part_multi
+                    FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')
+                    PARTITION BY LIST (region)
+                    """.trimIndent()
+                )
+                exec("CREATE TABLE part_multi_2024_eu PARTITION OF part_multi_2024 FOR VALUES IN ('eu')")
+                exec("CREATE TABLE part_multi_2024_us PARTITION OF part_multi_2024 FOR VALUES IN ('us')")
+            }
+
+            val result = Repository(database).getPartitionNames("part_multi")
+
+            // part_multi_2024 is an intermediate node, so it must not be listed
+            assertEquals(setOf("part_multi_2024_eu", "part_multi_2024_us"), result.toSet())
+        } finally {
+            dropTables("part_multi")
+        }
+    }
+
+    /**
+     * Verifies that a partitioned table with no partitions yields an empty list
+     * (the root table itself is not a leaf).
+     */
+    @Test
+    @Order(8)
+    fun `test getPartitionNames on table without partitions is empty`() = runTest {
+        dropTables("part_empty")
+        try {
+            transaction(database) {
+                exec("CREATE TABLE part_empty (id bigint, created date) PARTITION BY RANGE (created)")
+            }
+
+            assertEquals(emptyList<String>(), Repository(database).getPartitionNames("part_empty"))
+        } finally {
+            dropTables("part_empty")
+        }
+    }
+
+    /**
+     * Documents the behavior on a regular (non-partitioned) table:
+     * PostgreSQL's `pg_partition_tree` returns no rows for it, so the result is empty.
+     */
+    @Test
+    @Order(9)
+    fun `test getPartitionNames on non-partitioned table is empty`() = runTest {
+        dropTables("part_plain")
+        try {
+            transaction(database) {
+                exec("CREATE TABLE part_plain (id bigint)")
+            }
+
+            assertEquals(emptyList<String>(), Repository(database).getPartitionNames("part_plain"))
+        } finally {
+            dropTables("part_plain")
+        }
+    }
+
+    /**
+     * Verifies that asking for the partitions of a table that does not exist fails.
+     */
+    @Test
+    @Order(10)
+    fun `test getPartitionNames fails for non-existent table`() = runTest {
+        assertFails(message = "Did not fail for a non-existent table") {
+            Repository(database).getPartitionNames("table_that_does_not_exist")
+        }
+    }
 }

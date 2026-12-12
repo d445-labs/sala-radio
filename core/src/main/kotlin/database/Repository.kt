@@ -2,6 +2,7 @@ package com.d445labs.salaradio.database
 
 import com.d445labs.salaradio.parser.StopTimeLog
 import com.d445labs.salaradio.parser.VehiclePositionLog
+import org.jetbrains.exposed.v1.core.TextColumnType
 import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
@@ -92,6 +93,27 @@ class Repository(private val database: Database) {
      */
     suspend fun deleteOlderVehiclePositionLogs(timestamp: Instant) = suspendTransaction(db = database) {
         VehiclePositionLogTable.deleteWhere { VehiclePositionLogTable.timestamp less timestamp }
+    }
+
+    /**
+     *  Gets partition names for given table.
+     *
+     *  @param tableName The name of the table the partitions should correspond to.
+     *  @return A list of partition names
+     */
+    suspend fun getPartitionNames(tableName: String): List<String> = suspendTransaction(db = database) {
+        val result = mutableListOf<String>()
+
+        exec(
+            stmt = "SELECT relid::text FROM pg_partition_tree(?::regclass) WHERE isleaf IS TRUE;",
+            args = listOf(TextColumnType() to tableName)
+        ) { rs ->
+            while (rs.next()) {
+                result += rs.getString("relid")
+            }
+        }
+
+        result
     }
 
     /**
