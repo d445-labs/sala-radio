@@ -34,7 +34,7 @@ class GtfsStaticParser {
             iterator.asSequence()
                 .map { it.split(",") }
                 .map { row ->
-                    indexMap.mapValues { entry -> row.getOrNull(entry.value) }
+                    indexMap.mapValues { entry -> row.getOrNull(entry.value).takeIf { it?.isNotEmpty() == true } }
                 }
                 .filter(filter)
                 .chunked(chunkSize)
