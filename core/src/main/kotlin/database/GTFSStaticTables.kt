@@ -4,6 +4,11 @@ import com.d445labs.salaradio.gtfs.*
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.datetime.date
 
+val gtfsStaticTables = listOf(
+    StaticAgencyTable, StaticStopsTable, StaticRoutesTable, StaticTripTable, StaticStopTimesTable,
+    StaticShapesTable
+)
+
 object StaticAgencyTable : Table("static_agency") {
     val date = date("date")
     val id = varchar("id", 255)
@@ -60,7 +65,7 @@ object StaticTripTable : Table("static_trips") {
 /**
  * Only stop times valid for that specific date are accepted.
  */
-object StaticStopTimes : Table("static_stop_times") {
+object StaticStopTimesTable : Table("static_stop_times") {
     val date = date("date")
     val tripId = varchar("trip_id", 255)
     val arrivalTime = integer("arrival_time").nullable()
@@ -74,7 +79,7 @@ object StaticStopTimes : Table("static_stop_times") {
     override val primaryKey = PrimaryKey(date, tripId, stopSequence)
 }
 
-object StaticShapes : Table("static_shapes") {
+object StaticShapesTable : Table("static_shapes") {
     val date = date("date")
     val id = varchar("id", 255)
     val shapePoint = geographyPoint("shape_point")
