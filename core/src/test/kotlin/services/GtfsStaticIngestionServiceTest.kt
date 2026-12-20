@@ -1,18 +1,30 @@
 package services
 
 import com.d445labs.salaradio.database.*
+import com.d445labs.salaradio.gtfs.StaticValidator
+import com.d445labs.salaradio.network.FileManager
 import com.d445labs.salaradio.parser.GtfsStaticParser
 import com.d445labs.salaradio.services.GtfsStaticIngestionService
+import io.mockk.Runs
 import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.coVerifyOrder
+import io.mockk.just
+import io.mockk.mockk
 import io.mockk.spyk
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.format
+import kotlinx.datetime.plus
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.*
+import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
 import java.io.File
@@ -36,6 +48,14 @@ class GtfsStaticIngestionServiceTest {
 
     private lateinit var database: Database
     private lateinit var feedFolder: File
+
+    @TempDir
+    private lateinit var baseDir: File
+
+    //Dependencies with mock
+    private val mockStaticParser = mockk<GtfsStaticParser>(relaxed = true)
+    private val mockFileManager = mockk<FileManager>(relaxed = true)
+    private val mockStaticValidator: StaticValidator = mockk(relaxed = true)
 
     // 2026-12-17 is a Thursday
     private val date = LocalDate(2026, 12, 17)
@@ -173,7 +193,14 @@ class GtfsStaticIngestionServiceTest {
         } throws IllegalStateException("simulated failure")
 
         assertFailsWith<IllegalStateException> {
-            GtfsStaticIngestionService(database, failingParser).ingestDay(date, feedFolder)
+            GtfsStaticIngestionService(
+                database,
+                failingParser,
+                mockFileManager,
+                baseDir,
+                mockStaticValidator,
+                "example-url"
+            ).ingestDay(date, feedFolder)
         }
 
         transaction(database) {
@@ -205,11 +232,60 @@ class GtfsStaticIngestionServiceTest {
         }
     }
 
+    @Test
+    fun `ingest correctly calls all functions in sequence`() = runTest {
+        val startDate = LocalDate(2026, 12, 20)
+        val ingestionDateTime = LocalDateTime(2016, 12, 20, 10, 0)
+        val days = 3
+        val url = "example-url"
+        val fileName = "gtfs_${ingestionDateTime.format(LocalDateTime.Formats.ISO)}"
+
+        val service = spyk (
+            GtfsStaticIngestionService(
+                database,
+                mockStaticParser,
+                mockFileManager,
+                baseDir,
+                mockStaticValidator,
+                "example-url"
+            )
+        )
+
+        coEvery { service.ingestDay(any(), any()) } just Runs
+
+        service.ingest(startDate, days, ingestionDateTime)
+
+        coVerifyOrder {
+            mockFileManager.download(url, File("/tmp"), "$fileName.zip")
+            mockFileManager.extractZipFile(
+                File("/tmp", "$fileName.zip"),
+                File(baseDir, fileName)
+            )
+            mockStaticValidator.validate(File(baseDir, fileName))
+        }
+
+        repeat(days) { index ->
+            coVerify(exactly = 1) {
+                service.ingestDay(
+                    startDate.plus(index, DateTimeUnit.DAY),
+                    File(baseDir, fileName)
+                )
+            }
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------------------------------------------------
 
-    private fun service() = GtfsStaticIngestionService(database, GtfsStaticParser())
+    private fun service() = GtfsStaticIngestionService(
+        database,
+        GtfsStaticParser(),
+        mockFileManager,
+        parentFolder = baseDir,
+        mockStaticValidator,
+        gtfsUrl = "example-url"
+    )
 
     /** Expected content after ingesting the feed written by [writeFeed], with or without invalid rows. */
     private fun assertExpectedContent() = transaction(database) {

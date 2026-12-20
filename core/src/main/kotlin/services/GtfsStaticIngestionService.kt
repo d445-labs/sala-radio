@@ -10,25 +10,72 @@ import com.d445labs.salaradio.database.StaticStopsTable
 import com.d445labs.salaradio.database.StaticTripTable
 import com.d445labs.salaradio.database.gtfsStaticTables
 import com.d445labs.salaradio.gtfs.RouteType
+import com.d445labs.salaradio.gtfs.StaticValidator
 import com.d445labs.salaradio.gtfs.StopTimesDropOffType
 import com.d445labs.salaradio.gtfs.StopTimesPickupType
 import com.d445labs.salaradio.gtfs.TripBikesAllowed
 import com.d445labs.salaradio.gtfs.TripWheelchairAccessible
+import com.d445labs.salaradio.network.FileManager
 import com.d445labs.salaradio.parser.GtfsStaticParser
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.format
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
 import org.slf4j.LoggerFactory
 import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 
 class GtfsStaticIngestionService(
     private val database: Database,
-    private val gtfsStaticParser: GtfsStaticParser
+    private val gtfsStaticParser: GtfsStaticParser,
+    private val fileManager: FileManager,
+    private val parentFolder: File,
+    private val staticValidator: StaticValidator,
+    private val gtfsUrl: String
 ) {
     private val repository = Repository(database)
     private val logger = LoggerFactory.getLogger(GtfsStaticIngestionService::class.java)
+
+    /**
+     * Download and validates static data ad ingests them starting from the specified date and for x days
+     *
+     * @param start The first date of ingestion.
+     * @param days How many dates to ingest.
+     * @throws Exception if ingestion fails.
+     */
+    suspend fun ingest(start: LocalDate, days: Int, ingestionDateTime: LocalDateTime) {
+        val fileName = "gtfs_${ingestionDateTime.format(LocalDateTime.Formats.ISO)}"
+
+        fileManager.download(
+            url = gtfsUrl,
+            targetFolder = File("/tmp"),
+            fileName = "$fileName.zip"
+        )
+
+        fileManager.extractZipFile(
+            zipFile = File("/tmp", "$fileName.zip"),
+            destFolder = File(parentFolder, fileName)
+        )
+
+        staticValidator.validate(File(parentFolder, fileName))
+
+        repeat(days) { dayNumber ->
+            ingestDay(
+                start.plus(dayNumber, DateTimeUnit.DAY),
+                File(parentFolder, fileName)
+            )
+        }
+    }
 
     /**
      * Insert feeds data for [date] in PostgreSQL database. agency.txt, stops.txt routes.txt and shapes.txt are fully
