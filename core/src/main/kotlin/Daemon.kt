@@ -5,10 +5,14 @@ import com.d445labs.salaradio.database.DatabaseProvider
 import com.d445labs.salaradio.database.DatabaseUser
 import com.d445labs.salaradio.database.MigrationCenter
 import com.d445labs.salaradio.database.Repository
+import com.d445labs.salaradio.gtfs.StaticValidator
+import com.d445labs.salaradio.network.FileManager
 import com.d445labs.salaradio.network.GtfsRtDownloader
 import com.d445labs.salaradio.parser.GtfsRtParser
+import com.d445labs.salaradio.parser.GtfsStaticParser
 import com.d445labs.salaradio.services.GarbageCollectorService
 import com.d445labs.salaradio.services.GtfsIngestionService
+import com.d445labs.salaradio.services.GtfsStaticIngestionService
 import io.ktor.client.HttpClient
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.*
@@ -126,6 +130,28 @@ val daemonModule = module {
         GarbageCollectorService(
             protobufDir = File(appHome(), "rt-dumps"),
             repository = get(named(DatabaseUser.ROOT))
+        )
+    }
+}
+
+/**
+ * Daemon used by GTFS Static ingestion service. Depends on [daemonModule].
+ */
+val staticIngestionModule = module {
+    single { GtfsStaticParser() }
+    single { FileManager(get()) }
+    single { StaticValidator() }
+
+    single {
+        val provider = get<DatabaseProvider>()
+        GtfsStaticIngestionService(
+            database = provider.getDatabase(DatabaseUser.ROOT),
+            gtfsStaticParser = get(),
+            fileManager = get(),
+            parentFolder = File(appHome(), "static-dumps"),
+            staticValidator = get(),
+            gtfsUrl = System.getenv("GTFS_STATIC_URL")
+                ?: error("GTFS_STATIC_URL is not set")
         )
     }
 }
