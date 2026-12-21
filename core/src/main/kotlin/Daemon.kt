@@ -178,7 +178,9 @@ private suspend inline fun ApplicationCall.respondAction(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        respondText("$failure: ${e.message}", status = HttpStatusCode.InternalServerError)
+        application.log.error(failure, e)
+        val root = generateSequence<Throwable>(e) { it.cause }.last()
+        respondText("$failure: ${root.message}", status = HttpStatusCode.InternalServerError)
     }
 }
 
