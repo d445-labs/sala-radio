@@ -28,6 +28,9 @@ fun main(args: Array<String>) {
                 ResourceGroupCommand(CliRoot.Garbage::class).subcommands(
                     CollectGarbageCommand(client)
                 ),
+                ResourceGroupCommand(CliRoot.GtfsStatic::class).subcommands(
+                    IngestStaticCommand(client)
+                ),
 
                 // Standalone commands: they run inside the CLI process, no daemon needed
                 MigrateCommand(),

@@ -6,10 +6,14 @@ import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.NoOpCliktCommand
 import com.github.ajalt.clikt.core.ProgramResult
+import com.github.ajalt.clikt.parameters.options.convert
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
+import com.github.ajalt.clikt.parameters.types.int
+import com.github.ajalt.clikt.parameters.types.restrictTo
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import org.koin.dsl.koinApplication
 import kotlin.reflect.KClass
 
@@ -66,6 +70,22 @@ class CollectGarbageCommand(cliClient: CliClient) : BaseApiCommand(
     CliRoot.Garbage.Collect::class, cliClient
 ) {
     override suspend fun execute() = cliClient.postResourceWithRunningDaemon(CliRoot.Garbage.Collect())
+}
+
+class IngestStaticCommand(cliClient: CliClient) : BaseApiCommand(
+    CliRoot.GtfsStatic.Ingest::class, cliClient
+) {
+    private val date by option("--date")
+        .convert("YYYY-MM-DD") { LocalDate.Formats.ISO.parse(it) }
+        .required()
+    private val days by option("--days")
+        .int()
+        .restrictTo(min = 1)
+        .required()
+
+    override suspend fun execute() = cliClient.postResourceWithRunningDaemon(
+        CliRoot.GtfsStatic.Ingest(startDate = date, days = days)
+    )
 }
 
 // ---------------------------------------------------------------------------

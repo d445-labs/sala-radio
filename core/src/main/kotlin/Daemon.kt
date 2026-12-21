@@ -30,8 +30,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.io.IOException
+import org.koin.core.context.loadKoinModules
 import org.koin.core.context.stopKoin
+import org.koin.core.context.unloadKoinModules
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.koin.dsl.onClose
@@ -42,6 +48,7 @@ import java.net.UnixDomainSocketAddress
 import java.nio.channels.SocketChannel
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.time.Clock
 
 private fun appHome() = File(System.getenv("APP_HOME") ?: ".")
 
@@ -208,6 +215,9 @@ fun startDaemonServer() {
         val ingestionService: GtfsIngestionService by inject()
         val garbageCollectorService: GarbageCollectorService by inject()
 
+        //Mutex locks
+        val staticIngestionMutex = Mutex()
+
         routing {
             post<CliRoot.VehiclePosition.Start> {
                 call.respondAction(
@@ -238,6 +248,37 @@ fun startDaemonServer() {
                     success = "Garbage collected",
                     failure = "Garbage collection failed"
                 ) { garbageCollectorService.collect() }
+            }
+            post<CliRoot.GtfsStatic.Ingest> { ingest ->
+                //Only start action if not already running
+                if (!staticIngestionMutex.tryLock()) {
+                    call.respond(HttpStatusCode.Conflict, "static ingestion is already running")
+                    return@post
+                }
+
+                try {
+                    call.respondAction(
+                        success = "GtfsStatic ingestion completed",
+                        failure = "GtfsStatic ingestion failed"
+                    ) {
+                        loadKoinModules(staticIngestionModule)
+
+                        try {
+                            val now = Clock.System.now()
+                            val staticIngestionService: GtfsStaticIngestionService by inject()
+
+                            staticIngestionService.ingest(
+                                start = ingest.startDate,
+                                days = ingest.days,
+                                ingestionDateTime = now.toLocalDateTime(TimeZone.UTC)
+                            )
+                        } finally {
+                            unloadKoinModules(staticIngestionModule)
+                        }
+                    }
+                } finally {
+                    staticIngestionMutex.unlock()
+                }
             }
         }
     }

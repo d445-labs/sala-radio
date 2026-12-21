@@ -1,6 +1,7 @@
 package com.d445labs.salaradio
 
 import io.ktor.resources.Resource
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import kotlin.reflect.KClass
 
@@ -33,6 +34,14 @@ class CliRoot {
         @Resource("kill")
         class Kill(val parent: TripUpdate = TripUpdate(), val cause: String = "Interrupted by user")
     }
+    @Serializable
+    @Resource("gtfs-static")
+    class GtfsStatic(val parent: CliRoot = CliRoot()) {
+        @Serializable
+        @Resource("ingest")
+        class Ingest(val parent: GtfsStatic = GtfsStatic(), val startDate: LocalDate, val days: Int)
+    }
+
     @Serializable
     @Resource("migration-center")
     class Migration(val parent: CliRoot = CliRoot()) {
