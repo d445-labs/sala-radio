@@ -14,6 +14,7 @@ import com.d445labs.salaradio.services.GarbageCollectorService
 import com.d445labs.salaradio.services.GtfsIngestionService
 import com.d445labs.salaradio.services.GtfsStaticIngestionService
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.*
 import io.ktor.server.cio.*
@@ -108,8 +109,11 @@ val migrationModule = module {
 val daemonModule = module {
     single { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
         .onClose { it?.cancel() }
-    single { HttpClient() }
-        .onClose { it?.close() }
+    single {
+        HttpClient {
+            install(HttpTimeout)
+        }
+    }.onClose { it?.close() }
 
     single { GtfsRtDownloader(File(appHome(), "rt-dumps"), get()) }
     single { GtfsRtParser() }

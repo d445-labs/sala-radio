@@ -1,6 +1,7 @@
 package com.d445labs.salaradio.network
 
 import io.ktor.client.*
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -41,7 +42,13 @@ class FileManager(
         logger.debug("$url download started")
 
         val duration = measureTime {
-            httpClient.prepareGet(url).execute { response ->
+            httpClient.prepareGet(url) {
+                timeout {
+                    requestTimeoutMillis = 5 * 60_000
+                    connectTimeoutMillis = 15_000
+                    socketTimeoutMillis = 60_000
+                }
+            }.execute { response ->
                 if (response.status.value in 200..299) {
                     val channel: ByteReadChannel = response.bodyAsChannel()
                     val contentLength = response.contentLength()
