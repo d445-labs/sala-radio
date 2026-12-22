@@ -17,6 +17,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.format
+import kotlinx.datetime.format.char
 import kotlinx.datetime.plus
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
@@ -234,11 +235,18 @@ class GtfsStaticIngestionServiceTest {
 
     @Test
     fun `ingest correctly calls all functions in sequence`() = runTest {
+        val dateTimeFormat = LocalDateTime.Format {
+            date(LocalDate.Formats.ISO)
+            char('_')
+            hour()
+            minute()
+            second()
+        }
         val startDate = LocalDate(2026, 12, 20)
         val ingestionDateTime = LocalDateTime(2016, 12, 20, 10, 0)
         val days = 3
         val url = "example-url"
-        val fileName = "gtfs_${ingestionDateTime.format(LocalDateTime.Formats.ISO)}"
+        val fileName = "gtfs_${ingestionDateTime.format(dateTimeFormat)}"
 
         val service = spyk (
             GtfsStaticIngestionService(

@@ -1,39 +1,16 @@
 package com.d445labs.salaradio.services
 
-import com.d445labs.salaradio.database.GeoPoint
-import com.d445labs.salaradio.database.Repository
-import com.d445labs.salaradio.database.StaticAgencyTable
-import com.d445labs.salaradio.database.StaticRoutesTable
-import com.d445labs.salaradio.database.StaticShapesTable
-import com.d445labs.salaradio.database.StaticStopTimesTable
-import com.d445labs.salaradio.database.StaticStopsTable
-import com.d445labs.salaradio.database.StaticTripTable
-import com.d445labs.salaradio.database.gtfsStaticTables
-import com.d445labs.salaradio.gtfs.RouteType
-import com.d445labs.salaradio.gtfs.StaticValidator
-import com.d445labs.salaradio.gtfs.StopTimesDropOffType
-import com.d445labs.salaradio.gtfs.StopTimesPickupType
-import com.d445labs.salaradio.gtfs.TripBikesAllowed
-import com.d445labs.salaradio.gtfs.TripWheelchairAccessible
+import com.d445labs.salaradio.database.*
+import com.d445labs.salaradio.gtfs.*
 import com.d445labs.salaradio.network.FileManager
 import com.d445labs.salaradio.parser.GtfsStaticParser
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.format
-import kotlinx.datetime.plus
-import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.*
+import kotlinx.datetime.format.char
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
 import org.slf4j.LoggerFactory
 import java.io.File
-import java.util.concurrent.TimeUnit
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
-import kotlin.time.Instant
 
 class GtfsStaticIngestionService(
     private val database: Database,
@@ -46,6 +23,14 @@ class GtfsStaticIngestionService(
     private val repository = Repository(database)
     private val logger = LoggerFactory.getLogger(GtfsStaticIngestionService::class.java)
 
+    private val dateTimeFormat = LocalDateTime.Format {
+        date(LocalDate.Formats.ISO)
+        char('_')
+        hour()
+        minute()
+        second()
+    }
+
     /**
      * Download and validates static data ad ingests them starting from the specified date and for x days
      *
@@ -54,7 +39,7 @@ class GtfsStaticIngestionService(
      * @throws Exception if ingestion fails.
      */
     suspend fun ingest(start: LocalDate, days: Int, ingestionDateTime: LocalDateTime) {
-        val fileName = "gtfs_${ingestionDateTime.format(LocalDateTime.Formats.ISO)}"
+        val fileName = "gtfs_${ingestionDateTime.format(dateTimeFormat)}"
 
         fileManager.download(
             url = gtfsUrl,
@@ -269,7 +254,7 @@ class GtfsStaticIngestionService(
                     "trip_id",
                     "trip_headsign",
                     "trip_short_name",
-                    "trip_direction_id",
+                    "direction_id",
                     "shape_id",
                     "wheelchair_accessible",
                     "bikes_allowed"
@@ -281,7 +266,7 @@ class GtfsStaticIngestionService(
                         this[StaticTripTable.routeId] = row["route_id"]!!
                         this[StaticTripTable.tripHeadsign] = row["trip_headsign"]
                         this[StaticTripTable.tripShortName] = row["trip_short_name"]
-                        this[StaticTripTable.directionId] = when (row["route_direction_id"]) {
+                        this[StaticTripTable.directionId] = when (row["direction_id"]) {
                             "0" -> false
                             "1" -> true
                             else -> null
@@ -332,8 +317,8 @@ class GtfsStaticIngestionService(
                     StaticStopTimesTable.batchInsert(chunk, shouldReturnGeneratedValues = false) { row ->
                         this[StaticStopTimesTable.date] = date
                         this[StaticStopTimesTable.tripId] = row["trip_id"]!!
-                        this[StaticStopTimesTable.arrivalTime] = isoTimeToSecondsOfDayOrNull(row["arrival_time"])
-                        this[StaticStopTimesTable.departureTime] = isoTimeToSecondsOfDayOrNull(row["departure_time"])
+                        this[StaticStopTimesTable.arrivalTime] = gtfsTimeToSecondsOrNull(row["arrival_time"])
+                        this[StaticStopTimesTable.departureTime] = gtfsTimeToSecondsOrNull(row["departure_time"])
                         this[StaticStopTimesTable.stopId] = row["stop_id"]
                         this[StaticStopTimesTable.stopSequence] = row["stop_sequence"]!!.toShort()
                         this[StaticStopTimesTable.pickupType] = try {
@@ -370,14 +355,21 @@ class GtfsStaticIngestionService(
         "${table}_p${LocalDate.Formats.ISO_BASIC.format(date)}"
 
     /**
-     * Converts ISO 8601 time to seconds of day
+     * Converts GTFS time string to seconds of day.
      *
-     * @param string The formatted string
+     * Works also with times >= 24:00:00
+     *
+     * @param raw The formatted string
      * @return null if parsing fails
      */
-    private fun isoTimeToSecondsOfDayOrNull(string: String?) = try {
-        LocalTime.Formats.ISO.parse(string!!).toSecondOfDay()
-    } catch (_: Exception) {
-        null
+    private fun gtfsTimeToSecondsOrNull(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        val parts = raw.trim().split(':')
+        if (parts.size != 3) return null
+        val hours = parts[0].toIntOrNull() ?: return null
+        val minutes = parts[1].toIntOrNull() ?: return null
+        val seconds = parts[2].toIntOrNull() ?: return null
+        if (hours < 0 || minutes !in 0..59 || seconds !in 0..59) return null
+        return hours * 3600 + minutes * 60 + seconds
     }
 }
