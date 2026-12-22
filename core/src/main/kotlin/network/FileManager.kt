@@ -89,7 +89,10 @@ class FileManager(
      * @throws SecurityException If a path traversal vulnerability (Zip Slip) is detected.
      */
     suspend fun extractZipFile(zipFile: File, destFolder: File) = withContext(Dispatchers.IO) {
-        destFolder.mkdirs()
+        check(destFolder.isDirectory || destFolder.mkdirs()) {
+            "Cannot create ${destFolder.absolutePath}"
+        }
+        var files = 0
 
         ZipInputStream(zipFile.inputStream()).use { zipInputStream ->
             var entry = zipInputStream.nextEntry
@@ -119,11 +122,13 @@ class FileManager(
                     }
                 }
 
+                files++
                 zipInputStream.closeEntry()
                 entry = zipInputStream.nextEntry
             }
         }
 
+        check(files > 0) { "No files in ${zipFile.absolutePath}: is it a valid zip?" }
         logger.info("{} extracted to {}", zipFile.absolutePath, destFolder.absolutePath)
     }
 }
