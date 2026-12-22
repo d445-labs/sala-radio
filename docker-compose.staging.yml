@@ -55,6 +55,7 @@ services:
         condition: service_healthy
     volumes:
       - rt-dumps:/app/rt-dumps
+      - static-dumps:/app/static-dumps
     mem_limit: 1536m                # roughly what the daemon will get on the 8 GB VPS
 
   migrate:
@@ -72,3 +73,4 @@ services:
 volumes:
   pgdata:
   rt-dumps:
+  static-dumps:

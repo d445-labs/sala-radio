@@ -8,7 +8,7 @@ ARG JAVA_VERSION=24
 FROM eclipse-temurin:${JAVA_VERSION}-jre
 
 RUN useradd -r -u 10001 -m salaradio \
- && mkdir -p /app/rt-dumps /run/salaradio \
+ && mkdir -p /app/rt-dumps /run/salaradio /app/static-dumps \
  && chown -R salaradio /app /run/salaradio
 
 COPY cli/build/libs/sala-radio.jar /app/app.jar

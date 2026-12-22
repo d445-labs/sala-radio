@@ -13,7 +13,7 @@ RUN --mount=type=cache,target=/root/.gradle \
 # ---- Runtime stage ----
 FROM eclipse-temurin:${JAVA_VERSION}-jre
 RUN useradd -r -u 10001 -m salaradio \
- && mkdir -p /app/rt-dumps /run/salaradio \
+ && mkdir -p /app/rt-dumps /run/salaradio /app/static-dumps \
  && chown -R salaradio /app /run/salaradio
 
 COPY --from=build /src/cli/build/libs/sala-radio.jar /app/app.jar
