@@ -82,6 +82,49 @@ class GtfsStaticIngestionService(
             }
         }
 
+        val services = mutableMapOf<String, Boolean>()
+
+        gtfsStaticParser.readCsvRows(
+            File(gtfsFolder, "calendar.txt"),
+            columns = listOf(
+                "service_id", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+                "sunday", "start_date", "end_date"
+            ),
+            execute = { chunk ->
+                val selectedDayOfWeek = date.dayOfWeek
+
+                chunk.forEach { row ->
+                    val serviceId = row["service_id"] ?: return@forEach
+
+                    when (row[selectedDayOfWeek.name.lowercase()]) {
+                        "0" -> services[serviceId] = false
+                        "1" -> services[serviceId] = true
+                    }
+                }
+            },
+            filter = { row ->
+                row["start_date"] != null && row["end_date"] != null &&
+                        LocalDate.Formats.ISO_BASIC.format(date) in row["start_date"]!!..row["end_date"]!!
+            },
+            chunkSize = 1000
+        )
+
+        gtfsStaticParser.readCsvRows(
+            File(gtfsFolder, "calendar_dates.txt"),
+            columns = listOf("service_id", "date", "exception_type"),
+            execute = { chunk ->
+                chunk.forEach { row ->
+                    val serviceId = row["service_id"] ?: return@forEach
+                    when (row["exception_type"]) {
+                        "2" -> services[serviceId] = false
+                        "1" -> services[serviceId] = true
+                    }
+                }
+            },
+            filter = { row -> row["date"] == LocalDate.Formats.ISO_BASIC.format(date) },
+            chunkSize = 1000
+        )
+
         suspendTransaction(database) {
             // Empties the partitions that will be overwritten. Rolls back if COMMIT fails.
             tableNames.forEach { tableName ->
@@ -167,84 +210,8 @@ class GtfsStaticIngestionService(
                 chunkSize = 500
             )
 
-            gtfsStaticParser.readCsvRows(
-                File(gtfsFolder, "shapes.txt"),
-                columns = listOf(
-                    "shape_id",
-                    "shape_pt_lat",
-                    "shape_pt_lon",
-                    "shape_pt_sequence",
-                    "shape_dist_traveled"
-                ),
-                execute = { chunk ->
-                    StaticShapesTable.batchInsert(chunk, shouldReturnGeneratedValues = false) { row ->
-                        this[StaticShapesTable.date] = date
-                        this[StaticShapesTable.id] = row["shape_id"]!!
-                        this[StaticShapesTable.shapePoint] = GeoPoint(
-                            row["shape_pt_lon"]!!.toDouble(),
-                            row["shape_pt_lat"]!!.toDouble()
-                        )
-                        this[StaticShapesTable.shapePtSequence] = row["shape_pt_sequence"]!!.toInt()
-                        this[StaticShapesTable.shapeDistTravelled] = row["shape_dist_traveled"]?.toFloatOrNull()
-                    }
-                },
-                filter = { row ->
-                    row["shape_id"] != null &&
-                            runCatching {
-                                GeoPoint(
-                                    row["shape_pt_lon"]!!.toDouble(),
-                                    row["shape_pt_lat"]!!.toDouble()
-                                )
-                            }.isSuccess
-                            && row["shape_pt_sequence"]!!.toIntOrNull() != null
-                },
-                chunkSize = 500
-            )
-
-            val services = mutableMapOf<String, Boolean>()
-
-            gtfsStaticParser.readCsvRows(
-                File(gtfsFolder, "calendar.txt"),
-                columns = listOf(
-                    "service_id", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
-                    "sunday", "start_date", "end_date"
-                ),
-                execute = { chunk ->
-                    val selectedDayOfWeek = date.dayOfWeek
-
-                    chunk.forEach { row ->
-                        val serviceId = row["service_id"] ?: return@forEach
-
-                        when (row[selectedDayOfWeek.name.lowercase()]) {
-                            "0" -> services[serviceId] = false
-                            "1" -> services[serviceId] = true
-                        }
-                    }
-                },
-                filter = { row ->
-                    row["start_date"] != null && row["end_date"] != null &&
-                            LocalDate.Formats.ISO_BASIC.format(date) in row["start_date"]!!..row["end_date"]!!
-                },
-                chunkSize = 1000
-            )
-
-            gtfsStaticParser.readCsvRows(
-                File(gtfsFolder, "calendar_dates.txt"),
-                columns = listOf("service_id", "date", "exception_type"),
-                execute = { chunk ->
-                    chunk.forEach { row ->
-                        val serviceId = row["service_id"] ?: return@forEach
-                        when (row["exception_type"]) {
-                            "2" -> services[serviceId] = false
-                            "1" -> services[serviceId] = true
-                        }
-                    }
-                },
-                filter = { row -> row["date"] == LocalDate.Formats.ISO_BASIC.format(date) },
-                chunkSize = 1000
-            )
-
-            val selectedTrips = mutableListOf<String>()
+            val selectedTrips = mutableSetOf<String>()
+            val selectedShapes = mutableSetOf<String>()
 
             gtfsStaticParser.readCsvRows(
                 File(gtfsFolder, "trips.txt"),
@@ -292,11 +259,46 @@ class GtfsStaticIngestionService(
                         }
 
                         selectedTrips += row["trip_id"]!!
+                        if (row["shape_id"] != null) selectedShapes += row["shape_id"]!!
                     }
                 },
                 filter = { row ->
                     row["trip_id"] != null && row["route_id"] != null && row["service_id"] != null
                             && services[row["service_id"]!!] == true
+                },
+                chunkSize = 500
+            )
+
+            gtfsStaticParser.readCsvRows(
+                File(gtfsFolder, "shapes.txt"),
+                columns = listOf(
+                    "shape_id",
+                    "shape_pt_lat",
+                    "shape_pt_lon",
+                    "shape_pt_sequence",
+                    "shape_dist_traveled"
+                ),
+                execute = { chunk ->
+                    StaticShapesTable.batchInsert(chunk, shouldReturnGeneratedValues = false) { row ->
+                        this[StaticShapesTable.date] = date
+                        this[StaticShapesTable.id] = row["shape_id"]!!
+                        this[StaticShapesTable.shapePoint] = GeoPoint(
+                            row["shape_pt_lon"]!!.toDouble(),
+                            row["shape_pt_lat"]!!.toDouble()
+                        )
+                        this[StaticShapesTable.shapePtSequence] = row["shape_pt_sequence"]!!.toInt()
+                        this[StaticShapesTable.shapeDistTravelled] = row["shape_dist_traveled"]?.toFloatOrNull()
+                    }
+                },
+                filter = { row ->
+                    row["shape_id"] != null && row["shape_id"] in selectedShapes
+                            runCatching {
+                                GeoPoint(
+                                    row["shape_pt_lon"]!!.toDouble(),
+                                    row["shape_pt_lat"]!!.toDouble()
+                                )
+                            }.isSuccess
+                            && row["shape_pt_sequence"]!!.toIntOrNull() != null
                 },
                 chunkSize = 500
             )
