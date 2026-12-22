@@ -4,7 +4,7 @@ import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.datetime.date
 import org.jetbrains.exposed.v1.datetime.timestamp
 
-val tables = listOf(VehiclePositionLogTable, StopTimeLogTable)
+val tables = listOf(VehiclePositionLogTable, StopTimeLogTable) + gtfsStaticTables
 
 object VehiclePositionLogTable : Table("vehicle_position_log") {
     val id = integer("id").autoIncrement()
